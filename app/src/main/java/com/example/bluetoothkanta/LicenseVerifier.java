@@ -84,9 +84,9 @@ public final class LicenseVerifier {
             return blocked("License service is temporarily unavailable. Please check internet and try again.");
         }
 
-        final String url = Obfuscated.baseUrl() + "licenses/" + path + ".json?auth=" +
-                URLEncoder.encode(credentials.idToken, StandardCharsets.UTF_8);
         try {
+            final String url = Obfuscated.baseUrl() + "licenses/" + path + ".json?auth=" +
+                    URLEncoder.encode(credentials.idToken, StandardCharsets.UTF_8.name());
             for (int attempt = 0; attempt < 3; attempt++) {
                 Snapshot snapshot = load(url, credentials.appCheckToken);
                 if (snapshot.value == null) return rejected("This license key is incorrect. Please check the number or tap Buy Now.", true);
