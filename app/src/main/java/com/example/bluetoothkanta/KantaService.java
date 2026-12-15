@@ -51,12 +51,12 @@ public final class KantaService extends Service {
     private static final String CHANNEL = "jg_bluetooth_foreground";
     private static final int NOTIFICATION_ID = 2118;
     private static final String FLOATING_ENABLED = "floating_controls_enabled";
-    private static final int BG = Color.rgb(9, 17, 30);
-    private static final int PANEL = Color.rgb(19, 31, 49);
-    private static final int FIELD = Color.rgb(30, 47, 69);
-    private static final int TEAL = Color.rgb(30, 218, 190);
-    private static final int WHITE = Color.rgb(242, 250, 255);
-    private static final int MUTED = Color.rgb(151, 172, 194);
+    private static final int BG = Color.WHITE;
+    private static final int PANEL = Color.WHITE;
+    private static final int FIELD = Design.SOFT;
+    private static final int ACCENT = Design.RED;
+    private static final int INK = Design.INK;
+    private static final int MUTED = 0xff605e66;
     private static volatile KantaService live;
 
     interface UiListener { void onState(String status, int connected, long sent, String log); }
@@ -85,7 +85,10 @@ public final class KantaService extends Service {
     private LinearLayout expandedArea;
     private TextView bubbleStatus;
     private EditText bubbleWeight;
-    private boolean bubbleCollapsed;
+    private int overlayMode; // 0 full, 1 compact, 2 floating logo
+    private int overlayWidth(){
+        return Math.min(dp(overlayMode==2?60:314),getResources().getDisplayMetrics().widthPixels-dp(6));
+    }
     private boolean updatingWeight;
     private final Runnable periodicRecheck = new Runnable() {
         @Override public void run() {
@@ -123,8 +126,8 @@ public final class KantaService extends Service {
             latestLog = log;
             if (listener != null) listener.onState(status, connected, sent, log);
             if (bubbleStatus != null) {
-                bubbleStatus.setText(status + " • Frames " + sent);
-                bubbleStatus.setTextColor(connected > 0 ? TEAL : MUTED);
+                bubbleStatus.setText(status + " • Frames sent: " + sent);
+                bubbleStatus.setTextColor(connected > 0 ? 0xff13753d : MUTED);
             }
         });
         transport.setIntervalMs(prefs.getInt("interval_ms", 100));
@@ -185,7 +188,7 @@ public final class KantaService extends Service {
         if (!activityVisible) showOverlay();
     }
 
-    private void closeFloatingControls() {
+    void closeFloatingControls() {
         prefs.edit().putBoolean(FLOATING_ENABLED, false).apply();
         hideOverlay();
     }
@@ -303,7 +306,7 @@ public final class KantaService extends Service {
             int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                     | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                     | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
-            bubbleParams = new WindowManager.LayoutParams(dp(314), WindowManager.LayoutParams.WRAP_CONTENT,
+            bubbleParams = new WindowManager.LayoutParams(overlayWidth(), WindowManager.LayoutParams.WRAP_CONTENT,
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, flags, PixelFormat.TRANSLUCENT);
             bubbleParams.gravity = Gravity.TOP | Gravity.END;
             bubbleParams.x = prefs.getInt("popup_x", dp(12));
@@ -338,30 +341,24 @@ public final class KantaService extends Service {
         final LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         root.addView(header);
-        TextView title = text("⠿  JG", 19, TEAL);
+        TextView title = text("JG  ⠿", 19, ACCENT);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, dp(38), 1f));
-        Button openApp = button("APP", FIELD, WHITE);
+        Button openApp = button("Open", FIELD, INK);
         header.addView(openApp, new LinearLayout.LayoutParams(dp(60), dp(38)));
         openApp.setOnClickListener(v -> {
             Intent open = new Intent(this, MainActivity.class);
             open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             startActivity(open);
         });
-        Button fold = button("−", FIELD, WHITE);
+        Button fold = button("−", FIELD, INK);
         LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(dp(40), dp(38));
         fp.leftMargin = dp(5);
         header.addView(fold, fp);
-        fold.setOnClickListener(v -> {
-            bubbleCollapsed = !bubbleCollapsed;
-            expandedArea.setVisibility(bubbleCollapsed ? View.GONE : View.VISIBLE);
-            fold.setText(bubbleCollapsed ? "+" : "−");
-            if (bubbleParams != null && manager != null) {
-                bubbleParams.width = dp(bubbleCollapsed ? 224 : 314);
-                manager.updateViewLayout(bubble, bubbleParams);
-            }
-        });
-        Button close = button("✕", FIELD, WHITE);
+        Button mini=button("●",FIELD,ACCENT);
+        mini.setContentDescription("Minimize to JG bubble");
+        header.addView(mini,new LinearLayout.LayoutParams(dp(36),dp(38)));
+        Button close = button("✕", FIELD, INK);
         close.setContentDescription("Close floating controls without stopping Bluetooth");
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(40), dp(38));
         cp.leftMargin = dp(5);
@@ -387,6 +384,8 @@ public final class KantaService extends Service {
                     return true;
                 }
                 if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                    if(overlayMode==2 && Math.hypot(event.getRawX()-downX,event.getRawY()-downY)<dp(7))
+                        v.performClick();
                     prefs.edit().putInt("popup_x", bubbleParams.x).putInt("popup_y", bubbleParams.y).apply();
                     return true;
                 }
@@ -399,12 +398,12 @@ public final class KantaService extends Service {
         TextView intro = text("WEIGHT (KG)", 11, MUTED);
         expandedArea.addView(intro);
         bubbleWeight = new EditText(this);
-        bubbleWeight.setTextSize(23);
-        bubbleWeight.setTextColor(WHITE);
+        bubbleWeight.setTextSize(28); bubbleWeight.setTypeface(Typeface.DEFAULT_BOLD); bubbleWeight.setSelectAllOnFocus(true);
+        bubbleWeight.setTextColor(INK);
         bubbleWeight.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         bubbleWeight.setSingleLine(true);
         bubbleWeight.setGravity(Gravity.CENTER);
-        bubbleWeight.setBackground(round(FIELD));
+        bubbleWeight.setBackground(round(BG));
         expandedArea.addView(bubbleWeight, new LinearLayout.LayoutParams(-1, dp(47)));
         bubbleWeight.setText(prefs.getString("weight", "20"));
         bubbleWeight.setOnClickListener(v -> focusWeight());
@@ -432,8 +431,8 @@ public final class KantaService extends Service {
             weightRows.addView(line);
             for (int x = 0; x < 5; x++) {
                 String value = String.valueOf(choices[y * 5 + x]);
-                Button quick = button(value, FIELD, WHITE);
-                quick.setTextSize(13);
+                Button quick = button(value, FIELD, INK);
+                quick.setTextSize(16);
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(38), 1f);
                 p.setMargins(dp(2), dp(2), dp(2), dp(2));
                 line.addView(quick, p);
@@ -453,10 +452,10 @@ public final class KantaService extends Service {
         expandedArea.addView(bubbleStatus, statusParams);
         final LinearLayout actions = new LinearLayout(this);
         expandedArea.addView(actions);
-        String[] captions = {"WAIT", "START", "STOP"};
+        String[] captions = {"◉  Wait", "▶︎  Start", "■  Stop"};
         for (int i = 0; i < captions.length; i++) {
             final int index = i;
-            Button action = button(captions[i], i == 1 ? TEAL : FIELD, i == 1 ? BG : WHITE);
+            Button action = button(captions[i], i == 1 ? ACCENT : FIELD, i == 1 ? BG : INK);
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, dp(45), 1f);
             bp.setMargins(dp(2), 0, dp(2), 0);
             actions.addView(action, bp);
@@ -467,8 +466,32 @@ public final class KantaService extends Service {
                 else stopSending();
             });
         }
-        if (bubbleCollapsed) expandedArea.setVisibility(View.GONE);
-        bubbleStatus.setText(latestStatus + " • Frames " + latestFrames);
+        Runnable render=()->{
+            boolean tiny=overlayMode==2;
+            int nav=tiny?View.GONE:View.VISIBLE;
+            openApp.setVisibility(nav); close.setVisibility(nav);
+            fold.setVisibility(nav); mini.setVisibility(nav);
+            title.setText(tiny?"JG":"JG  ⠿");
+            title.setGravity(tiny?Gravity.CENTER:Gravity.CENTER_VERTICAL);
+            title.setTextColor(tiny?BG:ACCENT);
+            root.setPadding(dp(8),dp(8),dp(8),dp(8));
+            title.getLayoutParams().height=dp(tiny?44:38);
+            root.setBackground(Design.surface(this,tiny?ACCENT:PANEL,tiny?0:Design.LINE,tiny?32:21));
+            expandedArea.setVisibility(tiny?View.GONE:View.VISIBLE);
+            weightRows.setVisibility(overlayMode==0?View.VISIBLE:View.GONE);
+            intro.setVisibility(overlayMode==0?View.VISIBLE:View.GONE);
+            fold.setText(overlayMode==0?"−":"+");
+            fold.setContentDescription(overlayMode==0?"Compact view":"Full view");
+            if(bubbleParams!=null && manager!=null && bubble!=null){
+                bubbleParams.width=overlayWidth();
+                try { manager.updateViewLayout(bubble,bubbleParams); } catch(IllegalArgumentException ignored){}
+            }
+        };
+        fold.setOnClickListener(v->{blurWeight();overlayMode=overlayMode==0?1:0;render.run();});
+        mini.setOnClickListener(v->{blurWeight();overlayMode=2;render.run();});
+        title.setOnClickListener(v->{if(overlayMode==2){overlayMode=0;render.run();}});
+        render.run();
+        bubbleStatus.setText(latestStatus + " • Frames sent: " + latestFrames);
     }
 
     private void focusWeight() {
@@ -503,6 +526,6 @@ public final class KantaService extends Service {
         Button b = new Button(this);
         b.setText(label); b.setAllCaps(false); b.setTextSize(13);
         b.setTextColor(textColor); b.setPadding(0,0,0,0);
-        b.setBackground(round(color)); return b;
+        b.setBackground(Design.surface(this,color,0,14)); return b;
     }
 }

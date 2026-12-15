@@ -56,14 +56,14 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private static final int RC_BLUETOOTH = 31;
     private static final int RC_DISCOVERABLE = 32;
-    private static final int BG = Color.rgb(8, 15, 28);
-    private static final int PANEL = Color.rgb(18, 29, 47);
-    private static final int FIELD = Color.rgb(27, 41, 62);
-    private static final int TEAL = Color.rgb(31, 218, 195);
-    private static final int WHITE = Color.rgb(243, 249, 255);
-    private static final int MUTED = Color.rgb(148, 168, 192);
-    private static final int RED = Color.rgb(255, 112, 124);
-    private static final int GREEN = Color.rgb(70, 230, 167);
+    private static final int BG = Color.WHITE;
+    private static final int PANEL = Color.WHITE;
+    private static final int FIELD = Design.SOFT;
+    private static final int ACCENT = Design.RED;
+    private static final int INK = Design.INK;
+    private static final int MUTED = 0xff605e66;
+    private static final int RED = 0xffb00015;
+    private static final int GREEN = 0xff13753d;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService network = Executors.newSingleThreadExecutor();
@@ -93,7 +93,8 @@ public class MainActivity extends Activity {
 
     private final KantaService.UiListener serviceObserver = (status, connected, sent, log) -> {
         if (mainStatus != null && !settingsShowing) {
-            mainStatus.setText(status);
+            mainStatus.setText((connected>0?"●  ":"")+status);
+            refreshControls();
             mainStatus.setTextColor(connected > 0 ? GREEN : MUTED);
         }
         if (sentCount != null && !settingsShowing) sentCount.setText("Frames sent: " + sent);
@@ -123,7 +124,20 @@ public class MainActivity extends Activity {
     };
 
     @Override public void onCreate(Bundle state) {
+        setTheme(android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(state);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR |
+            View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            View host=findViewById(android.R.id.content);
+            host.setOnApplyWindowInsetsListener((v,insets)->{
+                android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                    | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
+                v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+                return insets;
+            });
+        }
+        if(android.os.Build.VERSION.SDK_INT>=29)getWindow().getDecorView().setForceDarkAllowed(false);
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -290,18 +304,20 @@ public class MainActivity extends Activity {
 
     private void showSplash(String label) {
         LinearLayout root = base(Gravity.CENTER);
-        ImageView logo = logo(104);
-        root.addView(logo);
-        space(root, 20);
-        title(root, "JG", 42, Gravity.CENTER);
-        space(root, 16);
+        root.setBackground(new android.graphics.drawable.GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,new int[]{0xfffb1721,0xff970114}));
+        View mark=new Design.Brand(this,164,Color.WHITE);
+        root.addView(mark);
+        mark.setAlpha(.15f); mark.setScaleX(.72f);mark.setScaleY(.72f);
+        mark.animate().alpha(1).scaleX(1).scaleY(1).setDuration(520).start();
+        space(root, 32);
         ProgressBar spinner = new ProgressBar(this);
-        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(TEAL));
+        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
         LinearLayout.LayoutParams bar = new LinearLayout.LayoutParams(dp(36), dp(36));
         bar.gravity = Gravity.CENTER_HORIZONTAL;
         root.addView(spinner, bar);
         space(root, 15);
-        label(root, label, 15, MUTED, Gravity.CENTER);
+        label(root, label, 15, Color.WHITE, Gravity.CENTER);
         setContentView(root);
     }
 
@@ -309,28 +325,30 @@ public class MainActivity extends Activity {
         LinearLayout root = base(Gravity.CENTER);
         root.addView(logo(92));
         space(root, 18);
-        title(root, "JG", 40, Gravity.CENTER);
+        title(root, "License check", 26, Gravity.CENTER);
         space(root, 24);
         label(root, error, 16, RED, Gravity.CENTER);
         space(root, 25);
-        action(root, "RETRY LICENSE CHECK", TEAL, BG, () -> checkLicense(key, true));
+        action(root, "RETRY LICENSE CHECK", ACCENT, BG, () -> checkLicense(key, true));
         space(root, 12);
         ghost(root, "USE A DIFFERENT KEY", () -> {
             licenseStore.clear();
             activeKey = null;
             showLogin(null);
         });
-        setContentView(root);
+        setContentView(scroll(root));
     }
 
     private void showLogin(String error) {
         settingsShowing = false;
         LinearLayout content = base(Gravity.CENTER);
-        content.addView(logo(105));
+        View welcome=logo(105);
+        content.addView(welcome);
+        Design.pulse(welcome);
         space(content, 16);
-        title(content, "JG", 43, Gravity.CENTER);
+        title(content, "Welcome", 33, Gravity.CENTER);
         space(content, 8);
-        label(content, "SECURE LICENSE LOGIN", 12, MUTED, Gravity.CENTER);
+        label(content, "Enter your 8-digit license key", 12, MUTED, Gravity.CENTER);
         space(content, 30);
         LinearLayout card = panel();
         content.addView(card);
@@ -338,11 +356,12 @@ public class MainActivity extends Activity {
         space(card, 8);
         EditText keyEdit = input("12345678", InputType.TYPE_CLASS_NUMBER, "");
         keyEdit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(8)});
+        keyEdit.setGravity(Gravity.CENTER); keyEdit.setLetterSpacing(.12f);
         card.addView(keyEdit);
         space(card, 18);
-        loginButton = action(card, "VERIFY & LOGIN", TEAL, BG, null);
+        loginButton = action(card, "VERIFY & LOGIN", ACCENT, BG, null);
         loginSpinner = new ProgressBar(this);
-        loginSpinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(TEAL));
+        loginSpinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(ACCENT));
         loginSpinner.setVisibility(View.GONE);
         LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(dp(30), dp(30));
         pp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -352,17 +371,7 @@ public class MainActivity extends Activity {
                 13, error == null ? MUTED : RED, Gravity.CENTER);
         loginError.setPadding(0, dp(10), 0, 0);
         space(content, 14);
-        action(content, "KEY • BUY NOW", FIELD, WHITE, this::openLicensePurchase);
-        space(content, 12);
-        LinearLayout plans = panel();
-        content.addView(plans);
-        label(plans, "LICENSE KEY PRICES", 12, MUTED, Gravity.START);
-        space(plans, 8);
-        label(plans, "30 Days  —  ₹300", 16, WHITE, Gravity.START);
-        space(plans, 7);
-        label(plans, "1 Year      —  ₹1200", 16, WHITE, Gravity.START);
-        space(plans, 7);
-        label(plans, "Life Time  —  ₹2000", 16, WHITE, Gravity.START);
+        action(content, "Buy Now", FIELD, INK, this::showPlans);
         long remainingLock = licenseStore.lockRemainingMs();
         if (remainingLock > 0) {
             loginButton.setEnabled(false);
@@ -406,13 +415,13 @@ public class MainActivity extends Activity {
                     LinearLayout bar=horizontal();bar.setGravity(Gravity.CENTER_VERTICAL);
                     TextView msg=new TextView(this);
                     msg.setText("📣  "+notice.bannerText);
-                    msg.setTextSize(14);msg.setTextColor(WHITE);
+                    msg.setTextSize(14);msg.setTextColor(INK);
                     LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(0,
                         ViewGroup.LayoutParams.WRAP_CONTENT,1f);
                     bar.addView(msg,mp);
                     Button close=new Button(this);
                     close.setText("×");close.setContentDescription("Close announcement");
-                    close.setTextSize(24);close.setAllCaps(false);close.setTextColor(WHITE);
+                    close.setTextSize(24);close.setAllCaps(false);close.setTextColor(INK);
                     close.setBackground(shape(FIELD,0));
                     LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(46),dp(46));
                     cp.leftMargin=dp(7);
@@ -423,7 +432,7 @@ public class MainActivity extends Activity {
                         screen.removeView(card);
                     });
                     if(!notice.bannerUrl.isEmpty()){
-                        Button open=action(card,"MORE INFORMATION",FIELD,WHITE,
+                        Button open=action(card,"MORE INFORMATION",FIELD,INK,
                             ()->openNoticeLink(notice.bannerUrl));
                         open.setTextSize(12);
                     }
@@ -443,7 +452,7 @@ public class MainActivity extends Activity {
                         && !campaign.equals(noticeDialogAttempt)
                         && !isFinishing()){
                     noticeDialogAttempt=campaign;
-                    new AlertDialog.Builder(this)
+                    new AlertDialog.Builder(this,android.R.style.Theme_Material_Light_Dialog_Alert)
                         .setTitle(notice.updateTitle.isEmpty()
                             ? "JG Kanta Update Available":notice.updateTitle)
                         .setMessage(notice.updateText.isEmpty()
@@ -466,6 +475,17 @@ public class MainActivity extends Activity {
             }
             startActivity(new Intent(Intent.ACTION_VIEW,parsed));
         }catch(Exception ignored){toast("Unable to open the link");}
+    }
+
+    private void showPlans() {
+        LinearLayout plans=panel();
+        for(String plan:new String[]{"30 days    ₹300","1 year       ₹1,200","Lifetime   ₹2,000"}){
+            title(plans,plan,18,Gravity.START);
+            space(plans,14);
+        }
+        new AlertDialog.Builder(this,android.R.style.Theme_Material_Light_Dialog_Alert).setTitle("License plans").setView(plans)
+            .setNegativeButton("Back",null)
+            .setPositiveButton("Continue on WhatsApp",(dialog,which)->openLicensePurchase()).show();
     }
 
     private void openLicensePurchase() {
@@ -497,6 +517,39 @@ public class MainActivity extends Activity {
         }, 1000);
     }
 
+    private final Button[] presets=new Button[10];
+    private TextView playIcon,stopIcon;
+    private boolean activeStyle;
+    private void refreshControls(){
+        if (transport==null || playIcon==null || stopIcon==null) return;
+        boolean active=transport.isSending();
+        if(active==activeStyle)return;
+        activeStyle=active;
+        playIcon.setBackground(Design.surface(this,active?FIELD:ACCENT,0,60));
+        playIcon.setTextColor(active?MUTED:BG);
+        stopIcon.setBackground(Design.surface(this,active?ACCENT:BG,active?0:Design.LINE,60));
+        stopIcon.setTextColor(active?BG:INK);
+    }
+    private void highlight(String value){
+        double kg;
+        try { kg=Double.parseDouble(value); } catch(Exception ignored){kg=-1;}
+        for(int i=0;i<presets.length;i++){
+            Button b=presets[i];
+            boolean selected=kg==(i+1)*5;
+            if(b==null || b.isSelected()==selected)continue;
+            b.setSelected(selected);
+            b.setBackground(Design.surface(this,selected?ACCENT:BG,0,11));
+            b.setTextColor(selected?BG:INK);
+        }
+    }
+
+    private void fitWeight(){
+        int width=Math.min(480,getResources().getConfiguration().screenWidthDp);
+        float room=dp(Math.max(100,width-115));
+        weightEdit.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
+            Math.min(dp(64),room/Math.max(3.5f,weightEdit.length()*.63f)));
+    }
+
     private void showMain() {
         settingsShowing = false;
         if (!licensed || kantaService == null || transport == null) return;
@@ -507,53 +560,87 @@ public class MainActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams headerP = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(66));
         content.addView(header, headerP);
-        ImageView smallIcon = logo(44);
-        header.addView(smallIcon);
-        TextView name = new TextView(this);
-        name.setText("JG");
-        name.setTextSize(30);
-        name.setTextColor(WHITE);
-        name.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        LinearLayout.LayoutParams nameP = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        nameP.leftMargin = dp(12);
-        header.addView(name, nameP);
-        Button settings = smallButton("⚙");
+        header.addView(logo(62));
+        TextView name=Design.word(this,"KANTA",16,INK);
+        name.setLetterSpacing(.21f);
+        name.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        name.setPadding(dp(10),0,0,0);
+        header.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        Button settings=smallButton("⚙︎");
+        settings.setContentDescription("Settings");
         header.addView(settings);
         settings.setOnClickListener(v -> openPinPrompt());
-
-        space(content, 30);
-        LinearLayout panel = panel();
-        content.addView(panel);
-        label(panel, "WEIGHT (KG)", 12, MUTED, Gravity.START);
-        space(panel, 8);
+        LinearLayout strip=horizontal();
+        strip.setBackground(shape(PANEL,Design.LINE));
+        strip.setGravity(Gravity.CENTER_VERTICAL);
+        strip.setPadding(dp(6),dp(11),dp(6),dp(11));
+        content.addView(strip);
+        mainStatus=label(strip,"No receivers connected",13,MUTED,Gravity.CENTER);
+        mainStatus.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        sentCount=label(strip,"Frames sent: 0",12,INK,Gravity.CENTER);
+        sentCount.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        space(content,20);
+        title(content,"WEIGHT",12,Gravity.CENTER).setLetterSpacing(.3f);
+        LinearLayout display=horizontal();
+        display.setGravity(Gravity.CENTER);
+        content.addView(display);
         weightEdit = input("20", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL,
                 prefs.getString("weight", "20"));
-        weightEdit.setTextSize(34);
+        weightEdit.setTextSize(60);
+        weightEdit.setMinWidth(0); weightEdit.setMinimumWidth(0);
+        weightEdit.setTypeface(Typeface.DEFAULT_BOLD);
         weightEdit.setGravity(Gravity.CENTER);
-        panel.addView(weightEdit);
-        space(panel, 12);
-        addWeightShortcuts(panel);
-        space(panel, 15);
+        weightEdit.setBackground(null);
+        weightEdit.setPadding(0,0,0,0);
+        weightEdit.setContentDescription("Weight in kilograms");
+        weightEdit.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        weightEdit.setMaxWidth(dp(370));
+        display.addView(weightEdit,new LinearLayout.LayoutParams(-2,-2));
+        TextView unit=Design.word(this,"kg",30,ACCENT);
+        unit.setPadding(dp(5),0,0,0);display.addView(unit);
+        TextView hint=label(content,"Tap weight to type",13,MUTED,Gravity.CENTER);
+        View.OnClickListener edit=v->{
+            weightEdit.requestFocus();
+            ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE))
+                .showSoftInput(weightEdit,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+        };
+        hint.setOnClickListener(edit);unit.setOnClickListener(edit);weightEdit.setOnClickListener(edit);
+        space(content,9);
+        Design.Scale scale=new Design.Scale(this);
+        content.addView(scale,-1,dp(26));
+        space(content,16);
+        title(content,"Quick weight (kg)",18,Gravity.START);
+        space(content,8);
+        LinearLayout tray=new LinearLayout(this);
+        tray.setOrientation(LinearLayout.VERTICAL);
+        tray.setPadding(dp(5),dp(6),dp(5),dp(4));
+        tray.setBackground(shape(FIELD,0));content.addView(tray);
+        addWeightShortcuts(tray);
         frameLabel = null; // Keep 12-byte Bluetooth packet; hide technical TX details from UI.
         weightEdit.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
-            @Override public void afterTextChanged(Editable s) { updateWeight(s.toString()); }
+            @Override public void afterTextChanged(Editable s) {
+                updateWeight(s.toString());
+                highlight(s.toString());
+                fitWeight();
+                Design.pulse(scale);
+            }
         });
         updateWeight(weightEdit.getText().toString());
-
-        space(content, 26);
-        mainStatus = label(content, "No receivers connected", 16, MUTED, Gravity.CENTER);
-        sentCount = label(content, "Frames sent: 0", 12, MUTED, Gravity.CENTER);
-        space(content, 22);
-        action(content, "WAIT FOR CONNECTION", FIELD, WHITE, () -> {
+        highlight(weightEdit.getText().toString());
+        fitWeight();
+        space(content,18);
+        LinearLayout actions=horizontal();
+        actions.setGravity(Gravity.BOTTOM);
+        content.addView(actions);
+        Design.control(actions,"Wait","◉",false,()->{
             if (ensureBluetooth()) {
                 transport.waitForIncoming();
                 if (transport.getActiveCount() < 2) makeDiscoverable();
             }
         });
-        space(content, 12);
-        action(content, "▶   START", TEAL, BG, () -> {
+        playIcon=Design.control(actions,"Start","▶︎",true,()->{
             updateWeight(weightEdit.getText().toString());
             if (!ensureBluetooth()) return;
             if (transport.getActiveCount() == 0 && !transport.isListening()) {
@@ -562,15 +649,31 @@ public class MainActivity extends Activity {
             }
             transport.startSending();
         });
-        space(content, 12);
-        action(content, "■   STOP", PANEL, WHITE, () -> {
+        stopIcon=Design.control(actions,"Stop","■",false,()->{
             if (transport != null) transport.stopSending();
         });
-        space(content, 20);
-        action(content, "FLOATING JG CONTROLS", FIELD, WHITE, this::enableFloatingControls);
-        space(content, 12);
-        label(content, "KEY EXPIRES: " + (expiry.isEmpty() ? "Not specified" : expiry),
-                13, MUTED, Gravity.CENTER);
+        activeStyle=false;
+        kantaService.attach(serviceObserver);
+        refreshControls();
+        space(content,18);
+        android.widget.Switch floating=new android.widget.Switch(this);
+        floating.setText("Floating window");
+        floating.setTextColor(INK); floating.setTextSize(16);floating.setTypeface(Typeface.DEFAULT_BOLD);
+        floating.setMinHeight(dp(50));
+        floating.setThumbTintList(new android.content.res.ColorStateList(
+            new int[][]{{android.R.attr.state_checked},{}},new int[]{ACCENT,0xffbdbbc1}));
+        floating.setTrackTintList(new android.content.res.ColorStateList(
+            new int[][]{{android.R.attr.state_checked},{}},new int[]{0xffffabb0,Design.LINE}));
+        floating.setChecked(Settings.canDrawOverlays(this)&&prefs.getBoolean("floating_controls_enabled",true));
+        floating.setOnClickListener(v->{
+            if(kantaService==null){floating.setChecked(false);return;}
+            if(floating.isChecked()){
+                enableFloatingControls();
+                floating.setChecked(Settings.canDrawOverlays(this));
+            }else kantaService.closeFloatingControls();
+        });
+        content.addView(floating,-1,-2);
+        label(content,"License valid until " + (expiry.isEmpty() ? "—" : expiry),13,MUTED,Gravity.START);
         setContentView(scroll(content));
         showPublicNotices(content);
         ensureBluetooth();
@@ -579,7 +682,7 @@ public class MainActivity extends Activity {
     private void enableFloatingControls() {
         if (!licensed || kantaService == null) return;
         if (!Settings.canDrawOverlays(this)) {
-            new AlertDialog.Builder(this)
+            new AlertDialog.Builder(this,android.R.style.Theme_Material_Light_Dialog_Alert)
                     .setTitle("Floating JG controls")
                     .setMessage("Allow Display over other apps so JG controls can be used while you open WhatsApp and other apps.")
                     .setNegativeButton("NOT NOW", null)
@@ -599,23 +702,24 @@ public class MainActivity extends Activity {
         for (int row = 0; row < 2; row++) {
             LinearLayout line = horizontal();
             parent.addView(line, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(50)));
             for (int column = 0; column < 5; column++) {
                 final String weight = shortcuts[row * 5 + column];
                 Button choice = new Button(this);
                 choice.setText(weight);
                 choice.setAllCaps(false);
-                choice.setTextSize(14);
-                choice.setTextColor(WHITE);
+                choice.setTextSize(17); presets[row*5+column]=choice;
+                choice.setTextColor(INK);
                 choice.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
                 choice.setMinWidth(0);
                 choice.setMinimumWidth(0);
                 choice.setPadding(0, 0, 0, 0);
-                choice.setBackground(shape(FIELD, Color.rgb(53, 71, 96)));
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(42), 1f);
+                choice.setBackground(Design.surface(this,BG,0,11)); choice.setElevation(dp(2));
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(48), 1f);
                 params.setMargins(dp(2), 0, dp(2), 0);
                 line.addView(choice, params);
                 choice.setOnClickListener(v -> {
+                    Design.pulse(v);
                     weightEdit.setText(weight);
                     weightEdit.setSelection(weightEdit.getText().length());
                 });
@@ -631,7 +735,7 @@ public class MainActivity extends Activity {
             String frame = String.format(Locale.US, "WT%07.3fKG ", kg);
             if (frame.getBytes(StandardCharsets.US_ASCII).length != 12) throw new Exception("Length");
             if (transport != null) transport.setPacket(frame);
-            if (frameLabel != null) { frameLabel.setText("TX: " + frame + "  •  12 bytes"); frameLabel.setTextColor(TEAL); }
+            if (frameLabel != null) { frameLabel.setText("TX: " + frame + "  •  12 bytes"); frameLabel.setTextColor(ACCENT); }
             prefs.edit().putString("weight", value).apply();
         } catch (Exception e) {
             if (transport != null) transport.setPacket(null);
@@ -642,19 +746,31 @@ public class MainActivity extends Activity {
     private void openPinPrompt() {
         if (!licensed) return;
         EditText pin = new EditText(this);
-        pin.setHint("8-digit PIN");
+        pin.setHint("8-digit PIN"); pin.setGravity(Gravity.CENTER); pin.setLetterSpacing(.15f);
         pin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         pin.setFilters(new InputFilter[]{new InputFilter.LengthFilter(8)});
         pin.setPadding(dp(20), dp(18), dp(20), dp(18));
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this,android.R.style.Theme_Material_Light_Dialog_Alert)
                 .setTitle("Settings locked")
-                .setMessage("Enter settings password")
+                .setMessage("Enter your 8-digit PIN")
                 .setView(pin)
                 .setNegativeButton("CANCEL", null)
                 .setPositiveButton("UNLOCK", (dialog, which) -> {
                     if ("18360100".equals(pin.getText().toString())) showSettings();
                     else toast("Wrong settings password");
                 }).show();
+    }
+
+    private void foldSection(LinearLayout content,LinearLayout area,String name){
+        Button toggle=action(content,name+"   ＋",FIELD,INK,null);
+        area.setVisibility(View.GONE);
+        content.addView(area);
+        toggle.setOnClickListener(v->{
+            boolean expand=area.getVisibility()!=View.VISIBLE;
+            area.setVisibility(expand?View.VISIBLE:View.GONE);
+            toggle.setText(name+(expand?"   −":"   ＋"));
+            if(expand) Design.pulse(area);
+        });
     }
 
     private void showSettings() {
@@ -668,9 +784,9 @@ public class MainActivity extends Activity {
         bar.addView(back);
         back.setOnClickListener(v -> returnMain());
         TextView heading = new TextView(this);
-        heading.setText("SETTINGS");
+        heading.setText("Settings");
         heading.setTextSize(22);
-        heading.setTextColor(WHITE);
+        heading.setTextColor(INK);
         heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         LinearLayout.LayoutParams h = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         h.leftMargin = dp(12);
@@ -690,7 +806,7 @@ public class MainActivity extends Activity {
                 prefs.getString("service_name", "JG"));
         radio.addView(deviceNameEdit);
         space(radio, 10);
-        action(radio, "APPLY / VERIFY NAME", TEAL, BG, () -> renameBluetooth());
+        action(radio, "APPLY / VERIFY NAME", ACCENT, BG, () -> renameBluetooth());
         space(radio, 10);
         ghost(radio, "OPEN PHONE BLUETOOTH SETTINGS", () ->
                 startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
@@ -699,7 +815,7 @@ public class MainActivity extends Activity {
         space(content, 16);
 
         LinearLayout receivers = panel();
-        content.addView(receivers);
+        foldSection(content,receivers,"Receivers");
         section(receivers, "Receivers (up to 2)");
         label(receivers, "Paired Bluetooth Classic SPP receivers", 12, MUTED, Gravity.START);
         space(receivers, 6);
@@ -707,11 +823,11 @@ public class MainActivity extends Activity {
         receiver2 = new Spinner(this);
         receivers.addView(receiver1);
         space(receivers, 9);
-        action(receivers, "CONNECT RECEIVER 1", FIELD, WHITE, () -> connectSpinner(receiver1));
+        action(receivers, "CONNECT RECEIVER 1", FIELD, INK, () -> connectSpinner(receiver1));
         space(receivers, 11);
         receivers.addView(receiver2);
         space(receivers, 9);
-        action(receivers, "CONNECT RECEIVER 2", FIELD, WHITE, () -> connectSpinner(receiver2));
+        action(receivers, "CONNECT RECEIVER 2", FIELD, INK, () -> connectSpinner(receiver2));
         space(receivers, 11);
         ghost(receivers, "REFRESH PAIRED DEVICES", () -> populatePaired());
         space(receivers, 10);
@@ -724,19 +840,19 @@ public class MainActivity extends Activity {
         space(content, 16);
 
         LinearLayout transmit = panel();
-        content.addView(transmit);
+        foldSection(content,transmit,"Transmission");
         section(transmit, "Transmission");
         label(transmit, "Interval (milliseconds), 1 to 60000", 12, MUTED, Gravity.START);
         space(transmit, 8);
         intervalEdit = input("100", InputType.TYPE_CLASS_NUMBER, Integer.toString(savedInterval));
         transmit.addView(intervalEdit);
         space(transmit, 10);
-        action(transmit, "SAVE INTERVAL", TEAL, BG, () -> saveInterval());
-        label(transmit, "Actual JAGFOOD951 stream was roughly 100 ms. 1 ms is not guaranteed.", 12, MUTED, Gravity.START);
+        action(transmit, "SAVE INTERVAL", ACCENT, BG, () -> saveInterval());
+        label(transmit, "Timing may vary by device. 1 ms is not guaranteed.", 12, MUTED, Gravity.START);
         space(content, 16);
 
         LinearLayout logs = panel();
-        content.addView(logs);
+        foldSection(content,logs,"Connection log");
         section(logs, "Connection & error log");
         ghost(logs, "COPY LOG", () -> {
             if (transport == null) return;
@@ -912,8 +1028,11 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
-        root.setPadding(dp(22), dp(25), dp(22), dp(25));
+        int margin=Math.max(dp(14),(getResources().getDisplayMetrics().widthPixels-dp(520))/2);
+        root.setPadding(margin,dp(12),margin,dp(20));
         root.setGravity(gravity);
+        root.setFocusableInTouchMode(true);
+        root.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
         return root;
     }
     private LinearLayout horizontal() {
@@ -925,18 +1044,10 @@ public class MainActivity extends Activity {
         LinearLayout p = new LinearLayout(this);
         p.setOrientation(LinearLayout.VERTICAL);
         p.setPadding(dp(19), dp(20), dp(19), dp(20));
-        p.setBackground(shape(PANEL, Color.rgb(36, 51, 72)));
+        p.setBackground(shape(PANEL, Design.LINE));
         return p;
     }
-    private ImageView logo(int px) {
-        ImageView view = new ImageView(this);
-        view.setImageResource(R.drawable.jg_logo);
-        view.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(px), dp(px));
-        p.gravity = Gravity.CENTER_HORIZONTAL;
-        view.setLayoutParams(p);
-        return view;
-    }
+    private View logo(int px) { return new Design.Brand(this, px, ACCENT); }
     private ScrollView scroll(LinearLayout content) {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -949,12 +1060,13 @@ public class MainActivity extends Activity {
         parent.addView(view, new LinearLayout.LayoutParams(1, dp(dp)));
     }
     private TextView title(LinearLayout parent, String str, int size, int gravity) {
-        TextView t = label(parent, str, size, WHITE, gravity);
+        TextView t = label(parent, str, size, INK, gravity);
         t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         return t;
     }
     private void section(LinearLayout parent, String text) {
         TextView t = title(parent, text, 18, Gravity.START);
+        t.setTextColor(ACCENT);
         t.setPadding(0, 0, 0, dp(12));
     }
     private TextView label(LinearLayout parent, String s, int size, int color, int gravity) {
@@ -972,9 +1084,9 @@ public class MainActivity extends Activity {
         edit.setInputType(inputType);
         edit.setHint(hint);
         edit.setHintTextColor(MUTED);
-        edit.setTextColor(WHITE);
+        edit.setTextColor(INK);
         edit.setTextSize(18);
-        edit.setBackground(shape(FIELD, Color.rgb(53, 71, 96)));
+        edit.setBackground(shape(FIELD, Design.LINE));
         edit.setPadding(dp(16), dp(12), dp(16), dp(12));
         edit.setText(value);
         edit.setSelectAllOnFocus(true);
@@ -982,14 +1094,14 @@ public class MainActivity extends Activity {
     }
     private Button action(LinearLayout parent, String title, int bg, int fg, Runnable fn) {
         Button button = new Button(this);
-        button.setText(title);
+        button.setText(title.matches("[A-Z 0-9/]+") ? title.substring(0,1)+title.substring(1).toLowerCase(Locale.US) : title);
         button.setTextSize(15);
         button.setAllCaps(false);
         button.setTextColor(fg);
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        button.setBackground(shape(bg, bg == PANEL ? FIELD : 0));
+        button.setBackground(Design.surface(this,bg,bg == PANEL ? Design.LINE : 0,15));
         button.setMinHeight(dp(54));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         parent.addView(button, p);
         if (fn != null) button.setOnClickListener(v -> fn.run());
         return button;
@@ -999,12 +1111,12 @@ public class MainActivity extends Activity {
         b.setText(s);
         b.setAllCaps(false);
         b.setTextSize(25);
-        b.setTextColor(WHITE);
-        b.setBackground(shape(PANEL, 0));
+        b.setTextColor(INK);
+        b.setBackground(Design.surface(this,PANEL,Design.LINE,14)); b.setPadding(0,0,0,0);
         b.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(52)));
         return b;
     }
     private void ghost(LinearLayout parent, String label, Runnable action) {
-        action(parent, label, FIELD, WHITE, action);
+        action(parent, label, FIELD, INK, action);
     }
 }
