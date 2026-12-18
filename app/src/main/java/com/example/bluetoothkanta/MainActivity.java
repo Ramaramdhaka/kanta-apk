@@ -56,6 +56,8 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private static final int RC_BLUETOOTH = 31;
     private static final int RC_DISCOVERABLE = 32;
+    private static final int RC_OUTGOING_SCAN = 33;
+    private BluetoothDevice pendingManualDevice;
     private static final int BG = Color.WHITE;
     private static final int PANEL = Color.WHITE;
     private static final int FIELD = Design.SOFT;
@@ -773,6 +775,93 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void addConnectionMode(LinearLayout content) {
+        LinearLayout mode = panel();
+        content.addView(mode);
+        section(mode, "POS connection • Nord test");
+        android.widget.Switch toggle = new android.widget.Switch(this);
+        toggle.setText("Compatibility Mode");
+        toggle.setTextColor(INK);
+        toggle.setTextSize(16);
+        toggle.setMinHeight(dp(48));
+        toggle.setSwitchPadding(dp(12));
+        mode.addView(toggle, new LinearLayout.LayoutParams(-1, -2));
+        TextView explanation = label(mode, "", 13, MUTED, Gravity.START);
+        Runnable refreshMode = () -> {
+            boolean on = transport != null && transport.compatibilityEnabled();
+            toggle.setChecked(on);
+            explanation.setText(on
+                    ? "Reduced authentication for " + transport.compatibilityLabel()
+                        + " only. Tap Wait on Home, then connect from the POS. Resets when the service ends."
+                    : "Secure by default. For a paired POS that cannot connect, try Compatibility Mode.");
+        };
+        refreshMode.run();
+        toggle.setOnClickListener(v -> {
+            boolean enabling = toggle.isChecked();
+            refreshMode.run(); // reflect the real mode until the selection is confirmed
+            if (transport == null || !licensed) return;
+            if (transport.getActiveCount() > 0) {
+                toast("Use Receivers → Disconnect all before switching modes.");
+                return;
+            }
+            if (!enabling) {
+                if (transport.setCompatibilityTarget(null)) toast("Secure mode. Tap Wait again.");
+                else toast("Disconnect receivers before switching modes.");
+                refreshMode.run();
+                return;
+            }
+            if (!ensureBluetooth()) return;
+            List<BluetoothDevice> devices;
+            List<String> labels = new ArrayList<>();
+            try {
+                devices = new ArrayList<>(bluetooth.getBondedDevices());
+                for (BluetoothDevice device : devices) {
+                    String name = device.getName();
+                    String address = device.getAddress();
+                    labels.add((name == null ? "Paired device" : name) + "  •  "
+                            + address.substring(Math.max(0, address.length() - 5)));
+                }
+            } catch (RuntimeException ex) {
+                toast("Could not read paired devices. Check Nearby devices permission.");
+                return;
+            }
+            if (devices.isEmpty()) {
+                toast("Pair the POS in Bluetooth settings first.");
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("Choose your paired POS")
+                    .setItems(labels.toArray(new String[0]), (dialog, index) -> {
+                        BluetoothDevice chosen = devices.get(index);
+                        new AlertDialog.Builder(this)
+                                .setTitle("Enable Compatibility Mode?")
+                                .setMessage("Only use this test with your own POS in a trusted area. Bluetooth identity "
+                                        + "checks are weaker. Incoming data access is limited to "
+                                        + labels.get(index) + ". Transmission will pause until you restart it.")
+                                .setNegativeButton("Cancel", null)
+                                .setPositiveButton("Enable", (confirm, which) -> {
+                                    if (transport == null || !licensed) return;
+                                    if (transport.setCompatibilityTarget(chosen)) {
+                                        toast("Go back, tap Wait, then connect from the POS.");
+                                    } else toast("Check pairing and disconnect active receivers first.");
+                                    refreshMode.run();
+                                }).show();
+                    })
+                    .setNegativeButton("Cancel", null).show();
+        });
+        space(mode, 12);
+        ghost(mode, "Restart WAIT", () -> {
+            if (transport == null || !ensureBluetooth()) return;
+            if (transport.getActiveCount() != 0) {
+                toast("Active receiver kept connected. Disconnect all first to restart.");
+                return;
+            }
+            transport.waitForIncoming();
+            toast("Check Connection log for READY. Connect from the POS.");
+        });
+        space(content, 16);
+    }
+
     private void showSettings() {
         if (!licensed) return;
         settingsShowing = true;
@@ -799,6 +888,7 @@ public class MainActivity extends Activity {
         label(license, "Type: " + licenseType + "    Expiry: " + (expiry.isEmpty() ? "Not specified" : expiry), 13, MUTED, Gravity.START);
         space(content, 16);
 
+        addConnectionMode(content);
         LinearLayout radio = panel();
         content.addView(radio);
         section(radio, "Bluetooth device name");
@@ -951,7 +1041,25 @@ public class MainActivity extends Activity {
         if (!ensureBluetooth() || transport == null) return;
         int index = dropdown.getSelectedItemPosition();
         if (index < 0 || index >= paired.size()) { toast("Pair a Bluetooth SPP receiver first"); return; }
-        transport.connect(paired.get(index));
+        if (transport.compatibilityEnabled()) {
+            toast("Use Wait and connect from the selected POS in Compatibility Mode.");
+            return;
+        }
+        BluetoothDevice device = paired.get(index);
+        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)
+                != PackageManager.PERMISSION_GRANTED) {
+            pendingManualDevice = device;
+            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_SCAN}, RC_OUTGOING_SCAN);
+            return;
+        }
+        connectManual(device);
+    }
+
+    private void connectManual(BluetoothDevice device) {
+        if (transport == null || !licensed || device == null || !allowedConnect()) return;
+        transport.allowScan(Build.VERSION.SDK_INT < 31 || checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)
+                == PackageManager.PERMISSION_GRANTED);
+        transport.connect(device);
         toast("Connecting. Check log if receiver closes the link.");
     }
 
@@ -988,8 +1096,22 @@ public class MainActivity extends Activity {
         catch (Exception ex) { toast("Discoverable request failed"); }
     }
 
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == RC_DISCOVERABLE && licensed) {
+            KantaService service = KantaService.active();
+            if (service != null && service.controller() != null) service.controller().discoverableResult(resultCode);
+        }
+    }
+
     @Override public void onRequestPermissionsResult(int code, String[] requested, int[] results) {
         super.onRequestPermissionsResult(code, requested, results);
+        if (code == RC_OUTGOING_SCAN) {
+            BluetoothDevice device = pendingManualDevice;
+            pendingManualDevice = null;
+            connectManual(device);
+            return;
+        }
         if (code == RC_BLUETOOTH) {
             toast(allowedConnect() && allowedAdvertise() ? "Bluetooth permission granted" : "Allow Nearby devices permission");
             if (licensed && !boundToService && kantaService == null) {

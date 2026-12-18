@@ -3,7 +3,7 @@ name: Build JG Kanta APK
 on:
   workflow_dispatch:
   push:
-    branches: [main, master, jg-v7-firebase-setup-20261121, jg-firebase-auth-appcheck-hardening-20261122]
+    branches: [main, master, jg-v7-firebase-setup-20261121, jg-firebase-auth-appcheck-hardening-20261122, 'test/nord-2t-spp-20261218']
   pull_request:
     branches: [main]
 
@@ -190,6 +190,20 @@ jobs:
             echo 'Firebase config or private salt missing/invalid; no signed artifact will be uploaded.'
           fi
 
+      - name: Verify Nord test package and release signer
+        if: github.ref == 'refs/heads/test/nord-2t-spp-20261218'
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-release.apk
+          sdk="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          "$sdk/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/nord-signature"
+          expected="$(tr -d '[:space:]' < signing/jg-release.sha256.txt)"
+          grep -Fxq "Signer #1 certificate SHA-256 digest: $expected" "$RUNNER_TEMP/nord-signature"
+          "$sdk/aapt" dump badging "$apk" > "$RUNNER_TEMP/nord-manifest"
+          grep -F "package: name='com.example.bluetoothkanta' versionCode='13' versionName='9.3-Nord-Test1'" "$RUNNER_TEMP/nord-manifest"
+          sha256sum "$apk"
+
       - name: Upload signed release APK when signing and Firebase config are ready
         if: steps.signing.outputs.ready == 'true' && steps.firebase_config.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
@@ -200,6 +214,7 @@ jobs:
           retention-days: 14
 
   build-admin:
+    if: github.ref != 'refs/heads/test/nord-2t-spp-20261218'
     name: Build JG Admin signed release
     runs-on: ubuntu-latest
     permissions:

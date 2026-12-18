@@ -7,6 +7,9 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
+import android.bluetooth.BluetoothDevice;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -113,6 +116,52 @@ public final class KantaService extends Service {
         }
     };
 
+    private boolean radioRegistered;
+    // Record Android radio events separately from SPP. Never change connection state
+    // or initiate a connection on the strength of a broadcast.
+    private final BroadcastReceiver radioDiagnostics = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (transport == null || !authorized || intent == null) return;
+            String action = intent.getAction();
+            try {
+                if (BluetoothAdapter.ACTION_STATE_CHANGED.equals(action)) {
+                    int state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1);
+                    transport.radioEvent("adapter state " + state, null);
+                    return;
+                }
+                BluetoothDevice device = Build.VERSION.SDK_INT >= 33
+                        ? intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice.class)
+                        : intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                if (device == null) return;
+                if (BluetoothDevice.ACTION_ACL_CONNECTED.equals(action)) {
+                    transport.radioEvent("Bluetooth link up (SPP requires separate confirmation)", device);
+                } else if (BluetoothDevice.ACTION_ACL_DISCONNECTED.equals(action)) {
+                    transport.radioEvent("Bluetooth link down", device);
+                } else if (BluetoothDevice.ACTION_BOND_STATE_CHANGED.equals(action)) {
+                    int state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1);
+                    transport.radioEvent(state == BluetoothDevice.BOND_BONDED ? "paired"
+                            : state == BluetoothDevice.BOND_BONDING ? "pairing" : "unpaired", device);
+                }
+            } catch (RuntimeException ignored) { /* Diagnostics must not interrupt a session. */ }
+        }
+    };
+
+    private void registerRadioDiagnostics() {
+        IntentFilter events = new IntentFilter();
+        events.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
+        events.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
+        events.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
+        events.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
+        try {
+            // Bluetooth is a privileged system process with its own UID.
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(radioDiagnostics, events, Context.RECEIVER_EXPORTED);
+            else registerReceiver(radioDiagnostics, events);
+            radioRegistered = true;
+        } catch (RuntimeException ignored) {
+            // The SPP listener is independent of optional radio diagnostics.
+        }
+    }
+
     @Override public void onCreate() {
         super.onCreate();
         live = this;
@@ -130,6 +179,7 @@ public final class KantaService extends Service {
                 bubbleStatus.setTextColor(connected > 0 ? 0xff13753d : MUTED);
             }
         });
+        registerRadioDiagnostics();
         transport.setIntervalMs(prefs.getInt("interval_ms", 100));
         transport.setServiceName(prefs.getString("service_name", "JG"));
         updateWeight(prefs.getString("weight", "20"));
@@ -287,6 +337,10 @@ public final class KantaService extends Service {
     }
 
     @Override public void onDestroy() {
+        if (radioRegistered) {
+            unregisterReceiver(radioDiagnostics);
+            radioRegistered = false;
+        }
         ui.removeCallbacks(periodicRecheck);
         hideOverlay();
         if (transport != null) transport.shutdown();
