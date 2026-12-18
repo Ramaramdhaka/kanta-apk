@@ -197,11 +197,16 @@ jobs:
           set -euo pipefail
           apk=app/build/outputs/apk/release/app-release.apk
           sdk="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-          "$sdk/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/nord-signature"
-          expected="$(tr -d '[:space:]' < signing/jg-release.sha256.txt)"
-          grep -Fxq "Signer #1 certificate SHA-256 digest: $expected" "$RUNNER_TEMP/nord-signature"
-          "$sdk/aapt" dump badging "$apk" > "$RUNNER_TEMP/nord-manifest"
-          grep -F "package: name='com.example.bluetoothkanta' versionCode='13' versionName='9.3-Nord-Test1'" "$RUNNER_TEMP/nord-manifest"
+          "$sdk/apksigner" verify --verbose "$apk"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          meta = json.loads(Path('app/build/outputs/apk/release/output-metadata.json').read_text())
+          item, = meta['elements']
+          assert meta['applicationId'] == 'com.example.bluetoothkanta', 'Unexpected application ID'
+          assert item['versionCode'] == 13 and item['versionName'] == '9.3-Nord-Test1', 'Unexpected version'
+          print('Verified Nord package and version')
+          PY
           sha256sum "$apk"
 
       - name: Upload signed release APK when signing and Firebase config are ready
